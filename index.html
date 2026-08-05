@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Trikot-Designer — 3D Trikot Customizer</title>
+
+  <!-- three.js CDN -->
+  <script src="https://unpkg.com/three@0.152.2/build/three.min.js"></script>
+
+  <style>
+    :root{
+      --bg:#f6f8fb;
+      --card:#ffffff;
+      --accent:#1e88e5;
+      --muted:#6b7280;
+      --radius:14px;
+      --pad:14px;
+      --shadow: 0 6px 20px rgba(18,38,63,0.08);
+      --ui-width:420px;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial}
+    body{background:linear-gradient(180deg,#eef3fb 0%, #fbfdff 100%);display:flex;align-items:stretch;gap:20px;padding:24px}
+    .container{display:flex;gap:20px;width:100%;max-width:1400px;margin:0 auto}
+    /* Left: 3D preview */
+    .stage{
+      flex:1;min-width:520px;background:linear-gradient(180deg,#fff 0%, #f7fafc 100%);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;display:flex;flex-direction:column;
+    }
+    .stage-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+    .stage-title{font-weight:600;color:#0f172a}
+    .btn{
+      background:var(--accent);color:white;padding:8px 12px;border-radius:10px;border:0;cursor:pointer;font-weight:600;box-shadow:0 6px 14px rgba(30,136,229,0.18)
+    }
+    .controls{display:flex;gap:8px;align-items:center}
+    .small-btn{background:#fff;border:1px solid #e6eef8;color:var(--muted);padding:6px 8px;border-radius:10px;cursor:pointer}
+    /* Right: UI */
+    .ui{
+      width:var(--ui-width);min-width:360px;background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:var(--pad);display:flex;flex-direction:column;gap:12px;
+    }
+    .tabs{display:flex;gap:8px}
+    .tab{flex:1;text-align:center;padding:8px;border-radius:10px;cursor:pointer;color:var(--muted);background:#f8fafc}
+    .tab.active{background:linear-gradient(90deg,var(--accent),#60a5fa);color:white;font-weight:700}
+    .panel{background:transparent;padding:8px;overflow:auto;max-height:72vh}
+    label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+    input[type="color"], input[type="file"], select{width:100%;padding:8px;border-radius:10px;border:1px solid #e6eef8;background:#fff}
+    .section{background:#f8fbff;padding:10px;border-radius:10px}
+    .preview-area{width:100%;height:520px;border-radius:12px;background:linear-gradient(180deg,#e9f2ff, #ffffff);display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;border:1px solid #e9f3ff}
+    /* design canvas and overlays */
+    #designCanvas{width:480px;height:480px;background:transparent;border-radius:10px}
+    .overlay{
+      position:absolute;touch-action:none;cursor:move;display:flex;align-items:center;justify-content:center;border-radius:8px;
+      outline:2px dashed rgba(2,6,23,0.06);background:rgba(255,255,255,0.001); /* make pointer events easier */
+    }
+    .overlay img{max-width:100%;max-height:100%;display:block;border-radius:6px;pointer-events:none}
+    .handle{
+      position:absolute;width:12px;height:12px;background:white;border-radius:50%;border:2px solid var(--accent);right:-8px;bottom:-8px;cursor:nwse-resize;
+    }
+    .gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+    .elem{background:#fff;border-radius:10px;padding:10px;display:flex;align-items:center;justify-content:center;border:1px solid #e6eef8;cursor:pointer}
+    .elem img{width:56px;height:56px}
+    .hint{font-size:13px;color:var(--muted);padding:8px}
+    footer.small{font-size:12px;color:var(--muted);text-align:center;padding-top:6px}
+    .row{display:flex;gap:8px}
+    .flex{flex:1}
+    .muted{color:var(--muted)}
+    .pill{display:inline-block;background:#eef6ff;color:var(--accent);padding:6px 8px;border-radius:999px;font-weight:600}
+    /* responsive */
+    @media (max-width:1100px){body{padding:12px}.container{flex-direction:column}.stage{min-width:unset}}
+  </style>
+</head>
+<body>
+  <div class="container" role="main">
+    <div class="stage" aria-label="3D Trikot Vorschau">
+      <div class="stage-header">
+        <div>
+          <div class="stage-title">3D Trikot Vorschau</div>
+          <div class="muted" style="font-size:13px">Klicke "Auf 3D anwenden", um Dein Design zu übertragen</div>
+        </div>
+        <div class="controls">
+          <button class="small-btn" id="resetBtn">Reset</button>
+          <button class="btn" id="apply3dBtn">Auf 3D anwenden</button>
+        </div>
+      </div>
+
+      <div id="threeContainer" style="flex:1;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:480px"></div>
+
+      <div style="display:flex;gap:8px;margin-top:12px;align-items:center;justify-content:space-between">
+        <div class="muted">Bewege Maus zur Kontrolle • Zoom mit Mausrad</div>
+        <div>
+          <button class="small-btn" id="downloadBtn">Export PNG</button>
+        </div>
+      </div>
+    </div>
+
+    <aside class="ui" aria-label="Design Werkzeuge">
+      <div class="tabs" role="tablist">
+        <div class="tab active" data-tab="design">Design</div>
+        <div class="tab" data-tab="elements">Elemente</div>
+        <div class="tab" data-tab="base">Base</div>
+      </div>
+
+      <div class="panel" id="panelDesign">
+        <div class="section">
+          <label>Design-Vorschau</label>
+          <div class="preview-area" id="previewWrap">
+            <canvas id="designCanvas" width="480" height="480"></canvas>
+
+            <!-- Overlays: Wappen / Sponsor / Brand -->
+            <div class="overlay" id="overlay-crest" style="width:100px;height:100px;left:80px;top:90px" data-role="crest" tabindex="0">
+              <img src="" alt="Wappen" />
+              <div class="handle"></div>
+            </div>
+            <div class="overlay" id="overlay-sponsor" style="width:260px;height:80px;left:110px;top:200px" data-role="sponsor" tabindex="0">
+              <img src="" alt="Sponsor" />
+              <div class="handle"></div>
+            </div>
+            <div class="overlay" id="overlay-brand" style="width:80px;height:60px;left:320px;top:50px" data-role="brand" tabindex="0">
+              <img src="" alt="Brand" />
+              <div class="handle"></div>
+            </div>
+
+          </div>
+
+          <div style="display:flex;gap:8px;margin-top:10px">
+            <label class="flex">
+              <div class="muted">Wappen (Brust)</div>
+              <input type="file" accept="image/*" id="uploadCrest">
+            </label>
+            <label class="flex">
+              <div class="muted">Sponsor (Mitte)</div>
+              <input type="file" accept="image/*" id="uploadSponsor">
+            </label>
+            <label class="flex">
+              <div class="muted">Brand (Schulter)</div>
+              <input type="file" accept="image/*" id="uploadBrand">
+            </label>
+          </div>
+
+          <div class="hint" id="dragHint">Ziehe Elemente im Vorschaufeld — benutze die Ecke zum Skalieren. Klicke "Auf 3D anwenden".</div>
+        </div>
+      </div>
+
+      <div class="panel" id="panelElements" style="display:none">
+        <div class="section">
+          <label>Farb-Auswahl für ausgewähltes Element</label>
+          <div class="row" style="align-items:center">
+            <input type="color" id="elemColor" value="#ffffff" style="width:70px">
+            <div style="flex:1">
+              <label class="muted" style="margin-bottom:6px">Klicke ein Element, um es hinzuzufügen</label>
+            </div>
+            <button class="small-btn" id="addRandom">Zufälliges</button>
+          </div>
+
+          <div style="margin-top:12px">
+            <label>Element-Bibliothek (über 100 Elemente)</label>
+            <div class="gallery" id="gallery"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" id="panelBase" style="display:none">
+        <div class="section">
+          <label>Trikot Basisfarbe</label>
+          <input type="color" id="baseColor" value="#ff2d55">
+
+          <div style="margin-top:10px">
+            <label>Base-Muster</label>
+            <select id="patternSelect">
+              <option value="solid">Solid (keine Muster)</option>
+              <option value="stripes">Längsstreifen</option>
+              <option value="chevrons">Chevron</option>
+              <option value="diagonal">Diagonal</option>
+              <option value="dots">Punkte</option>
+            </select>
+          </div>
+
+          <div style="margin-top:10px">
+            <label>Base-Blend-Farbe</label>
+            <input type="color" id="patternColor" value="#ffffff">
+          </div>
+
+          <div style="margin-top:12px">
+            <button class="btn" id="applyBaseBtn">Base aktualisieren</button>
+          </div>
+        </div>
+      </div>
+
+      <footer class="small">Hinweis: Diese Demo benutzt eine Canvas-Textur, die auf das 3D-Shirt gemappt wird. Für echtes UV-mapped 3D-Shirt: ersetze die Geometrie/Material mit deinem GLTF/OBJ mit UVs.</footer>
+    </aside>
+  </div>
+
+  <script>
+  // Deutsche UI-Strings sind im Markup. Unten: Implementation.
+
+  // ====== Setup: Design-Canvas (textur) und Overlays ======
+  const designCanvas = document.getElementById('designCanvas');
+  const dctx = designCanvas.getContext('2d');
+  const previewWrap = document.getElementById('previewWrap');
+
+  // overlay elements
+  const overlays = {
+    crest: document.getElementById('overlay-crest'),
+    sponsor: document.getElementById('overlay-sponsor'),
+    brand: document.getElementById('overlay-brand')
+  };
+
+  // initialize empty images
+  function clearOverlayImg(id){
+    const el = overlays[id].querySelector('img');
+    el.src = '';
+    el.style.display = 'none';
+  }
+  clearOverlayImg('crest'); clearOverlayImg('sponsor'); clearOverlayImg('brand');
+
+  // draggable + resizable implementation (simple pointer events)
+  let active = null;
+  let start = null;
+  function attachOverlayHandlers(el){
+    const handle = el.querySelector('.handle');
+    handle.addEventListener('pointerdown', startResize);
+    el.addEventListener('pointerdown', startDrag);
+    el.addEventListener('click', ()=>{ selectOverlay(el) });
+  }
+
+  Object.values(overlays).forEach(attachOverlayHandlers);
+
+  function selectOverlay(el){
+    // visual feedback
+    Object.values(overlays).forEach(o => o.style.outline = '2px dashed rgba(2,6,23,0.06)');
+    el.style.outline = '3px solid rgba(30,136,229,0.18)';
+    // set current color for elements tab if needed
+  }
+
+  function startDrag(e){
+    if(e.button !== 0) return;
+    e.preventDefault();
+    active = e.currentTarget;
+    start = {x: e.clientX, y: e.clientY, left: parseFloat(active.style.left), top: parseFloat(active.style.top)};
+    active.setPointerCapture(e.pointerId);
+    active.addEventListener('pointermove', duringDrag);
+    active.addEventListener('pointerup', endInteraction);
+  }
+  function duringDrag(e){
+    if(!active) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    active.style.left = (start.left + dx) + 'px';
+    active.style.top = (start.top + dy) + 'px';
+  }
+
+  function startResize(e){
+    e.stopPropagation(); e.preventDefault();
+    active = e.currentTarget.closest('.overlay');
+    start = {x: e.clientX, y: e.clientY, w: active.clientWidth, h: active.clientHeight};
+    active.setPointerCapture(e.pointerId);
+    active.addEventListener('pointermove', duringResize);
+    active.addEventListener('pointerup', endInteraction);
+  }
+  function duringResize(e){
+    if(!active) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    const newW = Math.max(24, start.w + dx);
+    const newH = Math.max(24, start.h + dy);
+    active.style.width = newW + 'px';
+    active.style.height = newH + 'px';
+  }
+  function endInteraction(e){
+    if(!active) return;
+    try{
+      active.releasePointerCapture(e.pointerId);
+    }catch(e){}
+    active.removeEventListener('pointermove', duringDrag);
+    active.removeEventListener('pointermove', duringResize);
+    active.removeEventListener('pointerup', endInteraction);
+    active = null;
+    start = null;
+  }
+
+  // Handle file uploads for 3 fixed overlays
+  function readFileAsDataURL(file, cb){
+    const r = new FileReader();
+    r.onload = ()=>cb(r.result);
+    r.readAsDataURL(file);
+  }
+  document.getElementById('uploadCrest').addEventListener('change', e=>{
+    const f = e.target.files[0]; if(!f) return;
+    readFileAsDataURL(f, data=>{
+      const img = overlays.crest.querySelector('img');
+      img.src = data; img.style.display='block';
+    });
+  });
+  document.getElementById('uploadSponsor').addEventListener('change', e=>{
+    const f = e.target.files[0]; if(!f) return;
+    readFileAsDataURL(f, data=>{
+      const img = overlays.sponsor.querySelector('img');
+      img.src = data; img.style.display='block';
+    });
+  });
+  document.getElementById('uploadBrand').addEventListener('change', e=>{
+    const f = e.target.files[0]; if(!f) return;
+    readFileAsDataURL(f, data=>{
+      const img = overlays.brand.querySelector('img');
+      img.src = data; img.style.display='block';
+    });
+  });
+
+  // ====== Elements Gallery (generiert über 100 Elemente) ======
+  const gallery = document.getElementById('gallery');
+  const elemColor = document.getElementById('elemColor');
+  const generateSVGDataURL = (svg) => 'data:image/svg+xml;base64,' + btoa(svg);
+
+  function makeElementSVG(i, color='#ffffff', accent='#000000'){
+    // create a variety of geometric/logotype-like shapes programmatically
+    const w = 128, h = 128;
+    const id = 'e'+i;
+    const shapeType = i % 10;
+    let inner = '';
+    const main = color;
+    const acc = accent;
+    switch(shapeType){
+      case 0:
+        inner = `<rect x="12" y="12" width="104" height="104" rx="18" fill="${main}" stroke="${acc}" stroke-width="4"/>`;
+        break;
+      case 1:
+        inner = `<circle cx="64" cy="44" r="28" fill="${main}" stroke="${acc}" stroke-width="4"/><rect x="22" y="74" width="84" height="36" rx="8" fill="${acc}" />`;
+        break;
+      case 2:
+        inner = `<path d="M12 110 L64 10 L116 110 Z" fill="${main}" stroke="${acc}" stroke-width="4"/>`;
+        break;
+      case 3:
+        inner = `<g><rect x="10" y="10" width="108" height="108" rx="16" fill="${acc}"/><path d="M20 80 Q64 20 108 80 Z" fill="${main}"/></g>`;
+        break;
+      case 4:
+        inner = `<g><circle cx="38" cy="38" r="26" fill="${main}" /><circle cx="90" cy="90" r="26" fill="${acc}" /></g>`;
+        break;
+      case 5:
+        inner = `<g><path d="M10 64 H118" stroke="${acc}" stroke-width="18" stroke-linecap="round"/><path d="M10 38 H118" stroke="${main}" stroke-width="8" stroke-linecap="round"/></g>`;
+        break;
+      case 6:
+        inner = `<g><path d="M64 12 A52 52 0 0 1 116 80 L12 80 A52 52 0 0 1 64 12Z" fill="${main}" stroke="${acc}" stroke-width="4"/></g>`;
+        break;
+      case 7:
+        inner = `<g><polygon points="64,12 96,52 64,92 32,52" fill="${main}" stroke="${acc}" stroke-width="4"/></g>`;
+        break;
+      case 8:
+        inner = `<g><rect x="20" y="20" width="88" height="88" rx="10" fill="none" stroke="${acc}" stroke-width="6"/><circle cx="64" cy="64" r="20" fill="${main}"/></g>`;
+        break;
+      default:
+        inner = `<g><path d="M10 100 Q64 10 118 100 Z" fill="${main}" stroke="${acc}" stroke-width="4"/></g>`;
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`;
+    return generateSVGDataURL(svg);
+  }
+
+  // create 120 elements
+  for(let i=0;i<120;i++){
+    const wrapper = document.createElement('div');
+    wrapper.className='elem'; wrapper.title='Element ' + (i+1);
+    const img = document.createElement('img');
+    img.src = makeElementSVG(i, '#ffffff', '#000000');
+    wrapper.appendChild(img);
+    wrapper.addEventListener('click', ()=>{ addElementToCanvas(img.src); });
+    gallery.appendChild(wrapper);
+  }
+
+  function addElementToCanvas(dataURL){
+    // create a new overlay div (dynamic)
+    const ov = document.createElement('div');
+    ov.className='overlay';
+    ov.style.width='120px'; ov.style.height='120px';
+    ov.style.left = (80 + Math.random()*200) + 'px';
+    ov.style.top = (80 + Math.random()*120) + 'px';
+    ov.innerHTML = `<img src="${dataURL}"/><div class="handle"></div>`;
+    previewWrap.appendChild(ov);
+    attachOverlayHandlers(ov);
+    // clicking selects
+    ov.addEventListener('click', ()=>{ selectOverlay(ov) });
+  }
+
+  document.getElementById('addRandom').addEventListener('click', ()=>{
+    const idx = Math.floor(Math.random()*120);
+    const src = makeElementSVG(idx, elemColor.value, '#000000');
+    addElementToCanvas(src);
+  });
+
+  // color picker for element color: regenerate clicked gallery items' color if needed
+  elemColor.addEventListener('input', ()=>{
+    // update first gallery item preview (visual feedback)
+    const first = gallery.querySelector('.elem img');
+    if(first) first.src = makeElementSVG(0, elemColor.value, '#000000');
+  });
+
+  // ====== Design Canvas drawing and 3D texture integration ======
+  // Texture canvas (higher resolution)
+  const texSize = 1024;
+  const texCanvas = document.createElement('canvas');
+  texCanvas.width = texCanvas.height = texSize;
+  const tctx = texCanvas.getContext('2d');
+
+  // base parameters
+  const baseColorInput = document.getElementById('baseColor');
+  const patternSelect = document.getElementById('patternSelect');
+  const patternColorInput = document.getElementById('patternColor');
+  document.getElementById('applyBaseBtn').addEventListener('click', ()=>{ renderDesignToTexture(true); applyTextureTo3D(); });
+
+  // draw designCanvas from overlays (preview)
+  function renderPreview(){
+    // clear
+    dctx.clearRect(0,0,designCanvas.width, designCanvas.height);
+    // draw base (small preview)
+    const baseColor = baseColorInput.value;
+    dctx.fillStyle = baseColor; dctx.fillRect(0,0,designCanvas.width,designCanvas.height);
+
+    // draw pattern on small preview
+    drawPattern(dctx, designCanvas.width, designCanvas.height, patternSelect.value, patternColorInput.value, 0.06);
+
+    // draw overlays: we will draw every img from overlay elements relative to preview coords
+    const rect = previewWrap.getBoundingClientRect();
+    const scaleX = designCanvas.width / rect.width;
+    const scaleY = designCanvas.height / rect.height;
+
+    // iterate children with img
+    const overlayDivs = previewWrap.querySelectorAll('.overlay');
+    overlayDivs.forEach(ov=>{
+      const img = ov.querySelector('img');
+      if(!img || !img.src) return;
+      const ovRect = ov.getBoundingClientRect();
+      const x = (ovRect.left - rect.left) * scaleX;
+      const y = (ovRect.top - rect.top) * scaleY;
+      const w = ovRect.width * scaleX;
+      const h = ovRect.height * scaleY;
+      // draw image centered with possible preserveAspect
+      dctx.drawImage(img, x, y, w, h);
+    });
+  }
+
+  // draw pattern function (supports several patterns)
+  function drawPattern(ctx, w, h, type, color, alpha=0.12){
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+
+    if(type === 'stripes'){
+      const step = 24;
+      for(let x=-w;x<w*2;x+=step){
+        ctx.fillRect(x,0,step/2,h);
+      }
+    } else if(type === 'chevrons'){
+      ctx.fillStyle = color;
+      for(let y=-40;y<h;y+=40){
+        ctx.beginPath();
+        ctx.moveTo(0,y); ctx.lineTo(w*0.5,y+30); ctx.lineTo(0,y+60); ctx.closePath();
+        ctx.fill();
+      }
+    } else if(type==='diagonal'){
+      ctx.beginPath();
+      ctx.moveTo(0,0); ctx.lineTo(w,0); ctx.lineTo(0,h); ctx.closePath();
+      ctx.fill();
+    } else if(type==='dots'){
+      for(let y=0;y<h;y+=18) for(let x=0;x<w;x+=18){ ctx.beginPath(); ctx.arc(x+6,y+6,3,0,Math.PI*2); ctx.fill(); }
+    } else {
+      // solid -> nothing
+    }
+    ctx.restore();
+  }
+
+  // Render the high-res texture from overlays and base into texCanvas
+  function renderDesignToTexture(updatePreview=false){
+    // clear high-res
+    tctx.clearRect(0,0,texSize,texSize);
+    // draw base
+    tctx.fillStyle = baseColorInput.value;
+    tctx.fillRect(0,0,texSize,texSize);
+    // draw base pattern with a stronger alpha
+    drawPattern(tctx, texSize, texSize, patternSelect.value, patternColorInput.value, 0.12);
+
+    // map preview overlay positions to texture coordinates
+    const rect = previewWrap.getBoundingClientRect();
+    const scaleX = texSize / rect.width, scaleY = texSize / rect.height;
+    const overlayDivs = previewWrap.querySelectorAll('.overlay');
+    overlayDivs.forEach(ov=>{
+      const img = ov.querySelector('img');
+      if(!img || !img.src) return;
+      const ovRect = ov.getBoundingClientRect();
+      const x = (ovRect.left - rect.left) * scaleX;
+      const y = (ovRect.top - rect.top) * scaleY;
+      const w = ovRect.width * scaleX;
+      const h = ovRect.height * scaleY;
+      tctx.drawImage(img, x, y, w, h);
+    });
+
+    if(updatePreview) renderPreview();
+  }
+
+  // Periodically update preview so user sees live changes while dragging
+  let previewTicker = null;
+  function startPreviewTicker(){
+    if(previewTicker) return;
+    previewTicker = setInterval(renderPreview, 80);
+  }
+  function stopPreviewTicker(){
+    if(previewTicker){ clearInterval(previewTicker); previewTicker=null; }
+  }
+  // start live preview
+  startPreviewTicker();
+
+  // Reset button
+  document.getElementById('resetBtn').addEventListener('click', ()=>{
+    // clear overlays and base
+    clearOverlayImg('crest'); clearOverlayImg('sponsor'); clearOverlayImg('brand');
+    // remove dynamic overlays
+    document.querySelectorAll('#previewWrap .overlay').forEach(el=>{
+      if(['overlay-crest','overlay-sponsor','overlay-brand'].includes(el.id)) return;
+      if(el.parentNode) el.parentNode.removeChild(el);
+    });
+    // base color default
+    baseColorInput.value = '#ff2d55';
+    patternSelect.value = 'solid';
+    patternColorInput.value = '#ffffff';
+    renderPreview();
+    renderDesignToTexture();
+    applyTextureTo3D();
+  });
+
+  // ====== three.js 3D Shirt Rendering ======
+  const threeContainer = document.getElementById('threeContainer');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xf6f8fb);
+  const camera = new THREE.PerspectiveCamera(35, threeContainer.clientWidth / threeContainer.clientHeight, 0.1, 2000);
+  camera.position.set(0, 0, 220);
+
+  const renderer = new THREE.WebGLRenderer({antialias:true,alpha:true});
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setSize(threeContainer.clientWidth, threeContainer.clientHeight);
+  threeContainer.appendChild(renderer.domElement);
+
+  // lights
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.2);
+  hemi.position.set(0,200,0); scene.add(hemi);
+  const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+  dir.position.set(-100,200,100); scene.add(dir);
+
+  // geometry: a slightly curved plane to emulate shirt/front (UVs are default)
+  const geometry = new THREE.PlaneGeometry(160, 220, 48, 72);
+  // displace vertices to make a soft 3D shirt shape
+  const v = geometry.attributes.position;
+  for(let i=0;i<v.count;i++){
+    const y = v.getY(i);
+    const x = v.getX(i);
+    // slight chest bulge and taper
+    const bulge = Math.exp(-((x/60)**2 + (y/120)**2))*12;
+    const curve = Math.sin((x/160)*Math.PI)*6;
+    v.setZ(i, bulge + curve);
+  }
+  geometry.computeVertexNormals();
+
+  // material with canvas texture
+  const texture = new THREE.CanvasTexture(texCanvas);
+  texture.flipY = false; // Canvas default coords vs three texture UVs
+  const material = new THREE.MeshStandardMaterial({
+    map: texture,
+    metalness: 0.05,
+    roughness: 0.6,
+    side: THREE.DoubleSide
+  });
+
+  const shirt = new THREE.Mesh(geometry, material);
+  scene.add(shirt);
+
+  // subtle reflection plane (for realism)
+  const groundMat = new THREE.MeshStandardMaterial({color:0xffffff, roughness:1, metalness:0});
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(800,800), groundMat);
+  ground.rotation.x = -Math.PI/2;
+  ground.position.y = -150;
+  scene.add(ground);
+
+  // simple orbit controls (light weight)
+  let isPointerDown=false, lastMouse = {x:0,y:0}, rotY = 0, rotX = -0.12;
+  renderer.domElement.addEventListener('pointerdown', (e)=>{
+    isPointerDown = true; lastMouse.x = e.clientX; lastMouse.y = e.clientY;
+  });
+  window.addEventListener('pointerup', ()=> isPointerDown = false);
+  renderer.domElement.addEventListener('pointermove', (e)=>{
+    if(!isPointerDown) return;
+    const dx = (e.clientX - lastMouse.x);
+    const dy = (e.clientY - lastMouse.y);
+    rotY += dx * 0.006;
+    rotX += dy * 0.004;
+    rotX = Math.max(-0.6, Math.min(0.6, rotX));
+    lastMouse.x = e.clientX; lastMouse.y = e.clientY;
+  });
+  // zoom
+  renderer.domElement.addEventListener('wheel', (e)=>{
+    e.preventDefault();
+    camera.position.z += e.deltaY * 0.15;
+    camera.position.z = Math.max(130, Math.min(600, camera.position.z));
+  }, {passive:false});
+
+  function applyTextureTo3D(){
+    // update texCanvas first
+    renderDesignToTexture(true);
+    texture.needsUpdate = true;
+  }
+
+  // render loop
+  function animate(){
+    requestAnimationFrame(animate);
+    // smoothly approach rotations
+    shirt.rotation.y += (rotY - shirt.rotation.y) * 0.12;
+    shirt.rotation.x += (rotX - shirt.rotation.x) * 0.12;
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  // resize handling
+  window.addEventListener('resize', ()=>{
+    renderer.setSize(threeContainer.clientWidth, threeContainer.clientHeight);
+    camera.aspect = threeContainer.clientWidth / threeContainer.clientHeight;
+    camera.updateProjectionMatrix();
+  });
+
+  // apply 3D button
+  document.getElementById('apply3dBtn').addEventListener('click', ()=>{
+    renderDesignToTexture(true);
+    applyTextureTo3D();
+  });
+
+  // download PNG (texture export)
+  document.getElementById('downloadBtn').addEventListener('click', ()=>{
+    renderDesignToTexture(true);
+    const link = document.createElement('a');
+    link.download = 'trikot_design.png';
+    link.href = texCanvas.toDataURL('image/png');
+    link.click();
+  });
+
+  // initial draw
+  renderPreview();
+  renderDesignToTexture();
+  applyTextureTo3D();
+
+  // ====== Tabs UI ======
+  document.querySelectorAll('.tab').forEach(t=>{
+    t.addEventListener('click', ()=>{
+      document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+      t.classList.add('active');
+      document.getElementById('panelDesign').style.display = (t.dataset.tab==='design') ? 'block' : 'none';
+      document.getElementById('panelElements').style.display = (t.dataset.tab==='elements') ? 'block' : 'none';
+      document.getElementById('panelBase').style.display = (t.dataset.tab==='base') ? 'block' : 'none';
+    });
+  });
+
+  // keep preview responsive if the container size changes
+  const ro = new ResizeObserver(()=>{
+    renderPreview();
+  });
+  ro.observe(previewWrap);
+
+  // Accessibility: focus outlines for overlays (keyboard users)
+  document.querySelectorAll('.overlay').forEach(ov=>{
+    ov.addEventListener('focus', ()=>selectOverlay(ov));
+  });
+
+  // clean up when page unloads
+  window.addEventListener('beforeunload', ()=>{ stopPreviewTicker(); });
+
+  // Small UX: clicking gallery item adds with chosen color if it's an SVG (we rebuilt SVGs with colors)
+  // (Already handled by makeElementSVG usage when adding random or gallery items)
+
+  </script>
+</body>
+  </html>
